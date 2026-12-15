@@ -9,7 +9,7 @@ package de.frozican.smweditor
  *            sprite table SNES $05EC00 (2 bytes, bank $07),
  *            midway/entrance byte table $05F400.
  */
-data class Obj(var x: Int, var y: Int, val id: Int, var settings: Int) {
+data class Obj(var x: Int, var y: Int, val id: Int, var settings: Int, var extra: Int = 0) {
     val w: Int get() = when (id) {
         0x00 -> 1
         0x0F -> 2                       // pipe
@@ -23,7 +23,7 @@ data class Obj(var x: Int, var y: Int, val id: Int, var settings: Int) {
         0x15 -> if (settings == 0x91) 9 else 4
         else -> ((settings shr 4) and 0x0F) + 1
     }
-    fun copy() = Obj(x, y, id, settings)
+    fun copy() = Obj(x, y, id, settings, extra)
 }
 
 data class Spr(var x: Int, var y: Int, val id: Int) { fun copy() = Spr(x, y, id) }
@@ -34,16 +34,48 @@ class LevelData(
     var spriteHeader: Int,
     val objects: MutableList<Obj>,
     val sprites: MutableList<Spr>,
+    val layer2: MutableList<Obj> = mutableListOf(),
+    var layer2IsBg: Boolean = false,
+    var secondary: ByteArray = ByteArray(4), // $05F000/$05F200/$05F400/$05F600 bytes
 ) {
+    // Primary header fields: BBBLLLLL CCCOOOOO 3MMMSSSS TTPPPFFF IIVVZZZZ
+    var bgPalette: Int get() = (header[0].toInt() shr 5) and 7
+        set(v) { header[0] = ((v shl 5) or (header[0].toInt() and 0x1F)).toByte() }
+    var backColor: Int get() = (header[1].toInt() shr 5) and 7
+        set(v) { header[1] = ((v shl 5) or (header[1].toInt() and 0x1F)).toByte() }
+    var levelMode: Int get() = header[1].toInt() and 0x1F
+        set(v) { header[1] = ((header[1].toInt() and 0xE0) or (v and 0x1F)).toByte() }
+    var music: Int get() = (header[2].toInt() shr 4) and 7
+        set(v) { header[2] = ((header[2].toInt() and 0x8F) or ((v and 7) shl 4)).toByte() }
+    var spriteGfx: Int get() = header[2].toInt() and 0xF
+        set(v) { header[2] = ((header[2].toInt() and 0xF0) or (v and 0xF)).toByte() }
+    var timer: Int get() = (header[3].toInt() shr 6) and 3
+        set(v) { header[3] = ((header[3].toInt() and 0x3F) or ((v and 3) shl 6)).toByte() }
+    var spritePalette: Int get() = (header[3].toInt() shr 3) and 7
+        set(v) { header[3] = ((header[3].toInt() and 0xC7) or ((v and 7) shl 3)).toByte() }
+    var fgPalette: Int get() = header[3].toInt() and 7
+        set(v) { header[3] = ((header[3].toInt() and 0xF8) or (v and 7)).toByte() }
+    var itemMemory: Int get() = (header[4].toInt() shr 6) and 3
+        set(v) { header[4] = ((header[4].toInt() and 0x3F) or ((v and 3) shl 6)).toByte() }
+    var vertScroll: Int get() = (header[4].toInt() shr 4) and 3
+        set(v) { header[4] = ((header[4].toInt() and 0xCF) or ((v and 3) shl 4)).toByte() }
+    var fgBgGfx: Int get() = header[4].toInt() and 0xF
+        set(v) { header[4] = ((header[4].toInt() and 0xF0) or (v and 0xF)).toByte() }
+    var spriteMemory: Int get() = spriteHeader and 0x1F
+        set(v) { spriteHeader = (spriteHeader and 0xE0) or (v and 0x1F) }
+
     val screens: Int get() = maxOf((header[0].toInt() and 0x1F) + 1,
         (objects.maxOfOrNull { it.x } ?: 0) / 16 + 1,
         (sprites.maxOfOrNull { it.x } ?: 0) / 16 + 1).coerceAtMost(32)
     fun snapshot() = LevelData(level, header.copyOf(), spriteHeader,
-        objects.map { it.copy() }.toMutableList(), sprites.map { it.copy() }.toMutableList())
+        objects.map { it.copy() }.toMutableList(), sprites.map { it.copy() }.toMutableList(),
+        layer2.map { it.copy() }.toMutableList(), layer2IsBg, secondary.copyOf())
     fun restoreFrom(o: LevelData) {
         header = o.header.copyOf(); spriteHeader = o.spriteHeader
         objects.clear(); objects.addAll(o.objects.map { it.copy() })
         sprites.clear(); sprites.addAll(o.sprites.map { it.copy() })
+        layer2.clear(); layer2.addAll(o.layer2.map { it.copy() })
+        layer2IsBg = o.layer2IsBg; secondary = o.secondary.copyOf()
     }
 }
 
@@ -64,8 +96,8 @@ object ObjNames {
         0x7B to "Goal Tape", 0x80 to "Key", 0x83 to "P-Switch", 0x9D to "Bubble",
         0xAB to "Rex", 0xB9 to "Info Box", 0xC7 to "Pokey",
     )
-    fun obj(id: Int) = objects[id] ?: "Obj %02X".format(id)
-    fun spr(id: Int) = sprites[id] ?: "Spr %02X".format(id)
+    fun obj(id: Int) = ObjectNames.name(id)
+    fun spr(id: Int) = SpriteNames.name(id)
 }
 
 class SmwRom(val original: ByteArray) {
@@ -92,6 +124,43 @@ class SmwRom(val original: ByteArray) {
         return 0x070000 or (u8(original, o) or (u8(original, o + 1) shl 8))
     }
 
+    fun layer2Pointer(level: Int): Int {
+        val o = pc(0x05E600) + level * 3
+        return u8(original, o) or (u8(original, o + 1) shl 8) or (u8(original, o + 2) shl 16)
+    }
+    private fun loadObjectsAt(ptr: Int, hdrScreens: Int): MutableList<Obj> {
+        val objs = mutableListOf<Obj>()
+        var i = pc(ptr) + 5; var screen = 0
+        if (i < base || i >= original.size) return objs
+        while (i + 2 < original.size && objs.size <= 4000) {
+            val b0 = u8(original, i); if (b0 == 0xFF) break
+            val b1 = u8(original, i + 1); val b2 = u8(original, i + 2); i += 3
+            val id = (((b0 shr 5) and 3) shl 4) or (b1 shr 4)
+            var extra = 0
+            if (id == 0x22 || id == 0x23) { extra = u8(original, i); i += 1 }
+            if (id == 0x27 || id == 0x29) {
+                val page = u8(original, i); extra = (page shl 8) or u8(original, i + 1); i += 2
+                if (page and 0x80 != 0) i += 1
+                if (page and 0xC0 == 0xC0) i += 1
+            }
+            val y = b0 and 0x1F
+            if (id == 0x00 && b2 == 0x01) { screen = y; continue }
+            if (b0 and 0x80 != 0) screen++
+            if (screen >= hdrScreens) break
+            objs.add(Obj(screen * 16 + (b1 and 0x0F), y, id, b2, extra))
+        }
+        return objs
+    }
+    /** Secondary entrances: 4 tables $05F800/$05FA00/$05FC00/$05FE00, 512 entries. */
+    fun secondaryEntrance(id: Int): IntArray = intArrayOf(
+        u8(original, pc(0x05F800) + id), u8(original, pc(0x05FA00) + id),
+        u8(original, pc(0x05FC00) + id), u8(original, pc(0x05FE00) + id))
+    /** Overworld initial level flags table $05DDA0 (vanilla). */
+    fun overworldFlag(level: Int): Int {
+        val o = pc(0x05DDA0) + level
+        return if (o in original.indices) u8(original, o) else 0
+    }
+
     /** Returns null if the level slot does not parse cleanly. */
     fun loadLevel(level: Int): LevelData? = try {
         val p = pc(levelPointer(level))
@@ -106,13 +175,22 @@ class SmwRom(val original: ByteArray) {
                 if (b0 == 0xFF) break
                 val b1 = u8(original, i + 1); val b2 = u8(original, i + 2); i += 3
                 val id = (((b0 shr 5) and 3) shl 4) or (b1 shr 4)
+                var extra = 0
+                if (id == 0x22 || id == 0x23) { extra = u8(original, i); i += 1 }
+                if (id == 0x27 || id == 0x29) {
+                    val page = u8(original, i); val low = u8(original, i + 1); i += 2
+                    extra = (page shl 8) or low
+                    if (page and 0x80 != 0) i += 1
+                    if (page and 0xC0 == 0xC0) i += 1
+                }
+                if (id == 0x00 && b2 == 0x02) i += 2 // LM secondary exit word
                 val y = b0 and 0x1F
                 if (id == 0x00 && b2 == 0x01) { screen = y; continue } // screen jump
                 if (b0 and 0x80 != 0) screen++
                 // Original ROMs store BG data right after Layer 1 objects;
                 // objects past the header screen count are that BG data.
                 if (screen >= hdrScreens) break
-                objs.add(Obj(screen * 16 + (b1 and 0x0F), y, id, b2))
+                objs.add(Obj(screen * 16 + (b1 and 0x0F), y, id, b2, extra))
             }
             if (!ok) null else {
                 val sp = pc(spritePointer(level))
@@ -128,7 +206,17 @@ class SmwRom(val original: ByteArray) {
                         val scr = (((b0 shr 1) and 1) shl 4) or (b1 and 0x0F)
                         sprs.add(Spr(scr * 16 + (b1 shr 4), y, sid))
                     }
-                    if (!sok) null else LevelData(level, header, u8(original, sp), objs, sprs)
+                    if (!sok) null else {
+                        val l2ptr = layer2Pointer(level)
+                        val isBg = (l2ptr shr 16) == 0xFF
+                        val l2 = if (isBg) mutableListOf() else loadObjectsAt(l2ptr, hdrScreens)
+                        val sec = ByteArray(4) { k ->
+                            val t = intArrayOf(0x05F000, 0x05F200, 0x05F400, 0x05F600)[k]
+                            val o2 = pc(t) + level
+                            if (o2 in original.indices) original[o2] else 0
+                        }
+                        LevelData(level, header, u8(original, sp), objs, sprs, l2, isBg, sec)
+                    }
                 }
             }
         }
@@ -136,12 +224,12 @@ class SmwRom(val original: ByteArray) {
 
     fun validLevels(): List<Int> = (0..0x1FF).filter { loadLevel(it) != null }
 
-    fun encodeObjects(lv: LevelData): ByteArray {
+    fun encodeObjects(lv: LevelData, objs: List<Obj> = lv.objects): ByteArray {
         val out = mutableListOf<Byte>()
         val hdr = lv.header.copyOf()
         hdr[0] = ((hdr[0].toInt() and 0xE0) or (lv.screens - 1)).toByte()
         hdr.forEach { out.add(it) }
-        val sorted = lv.objects.withIndex()
+        val sorted = objs.withIndex()
             .sortedWith(compareBy({ it.value.x / 16 }, { it.index })).map { it.value }
         var screen = 0; var first = true
         for (o in sorted) {
@@ -159,6 +247,10 @@ class SmwRom(val original: ByteArray) {
             val b0 = (if (newScreen) 0x80 else 0) or ((o.id shr 4) shl 5) or (o.y and 0x1F)
             val b1 = ((o.id and 0x0F) shl 4) or (o.x and 0x0F)
             out.add(b0.toByte()); out.add(b1.toByte()); out.add(o.settings.toByte())
+            if (o.id == 0x22 || o.id == 0x23) out.add((o.extra and 0xFF).toByte())
+            if (o.id == 0x27 || o.id == 0x29) {
+                out.add(((o.extra shr 8) and 0x3F).toByte()); out.add((o.extra and 0xFF).toByte())
+            }
         }
         out.add(0xFF.toByte())
         return out.toByteArray()
@@ -195,7 +287,12 @@ class SmwRom(val original: ByteArray) {
     }
 
     /** Build patched ROM with all edited levels written to free space. */
-    fun buildPatched(edited: Collection<LevelData>): ByteArray {
+    fun buildPatched(edited: Collection<LevelData>,
+                     map16Edits: Map<Int, IntArray> = emptyMap(),
+                     secondaryEdits: Map<Int, IntArray> = emptyMap(),
+                     owFlagEdits: Map<Int, Int> = emptyMap(),
+                     exgfx: Map<Int, ByteArray> = emptyMap(),
+                     paletteEdits: Map<Int, Int> = emptyMap()): ByteArray {
         val rom = original.copyOf()
         val used = mutableListOf<IntRange>()
         for (lv in edited) {
@@ -221,6 +318,62 @@ class SmwRom(val original: ByteArray) {
             sprData.copyInto(rom, sat); used.add(sat until sat + sprData.size)
             val sptr = snes(sat) and 0xFFFF; val so = pc(0x05EC00) + lv.level * 2
             rom[so] = (sptr and 0xFF).toByte(); rom[so + 1] = ((sptr shr 8) and 0xFF).toByte()
+            // secondary header bytes
+            val secTables = intArrayOf(0x05F000, 0x05F200, 0x05F400, 0x05F600)
+            for (k in 0..3) {
+                val o3 = pc(secTables[k]) + lv.level
+                if (o3 in rom.indices) rom[o3] = lv.secondary[k]
+            }
+            // layer 2 objects (only when not a BG tilemap)
+            if (!lv.layer2IsBg && lv.layer2.isNotEmpty()) {
+                val l2Data = encodeObjects(lv, lv.layer2)
+                val at2 = findFree(rom, l2Data.size, used)
+                require(at2 >= 0) { "No free space for level %03X layer 2".format(lv.level) }
+                l2Data.copyInto(rom, at2); used.add(at2 until at2 + l2Data.size)
+                val ptr2 = snes(at2); val o4 = pc(0x05E600) + lv.level * 3
+                rom[o4] = (ptr2 and 0xFF).toByte(); rom[o4 + 1] = ((ptr2 shr 8) and 0xFF).toByte()
+                rom[o4 + 2] = ((ptr2 shr 16) and 0xFF).toByte()
+            }
+        }
+        // Map16 definition edits (vanilla tiles written back in place)
+        for ((tile, def) in map16Edits) {
+            if (tile < 0x200) {
+                val o5 = pc(0x0D8000 + tile * 8)
+                for (j in 0..3) {
+                    rom[o5 + j * 2] = (def[j] and 0xFF).toByte()
+                    rom[o5 + j * 2 + 1] = ((def[j] shr 8) and 0xFF).toByte()
+                }
+            }
+        }
+        // secondary entrance edits
+        val seTables = intArrayOf(0x05F800, 0x05FA00, 0x05FC00, 0x05FE00)
+        for ((id, bytes) in secondaryEdits) for (k in 0..3) {
+            val o6 = pc(seTables[k]) + id
+            if (o6 in rom.indices) rom[o6] = bytes[k].toByte()
+        }
+        for ((level, flag) in owFlagEdits) {
+            val o7 = pc(0x05DDA0) + level
+            if (o7 in rom.indices) rom[o7] = flag.toByte()
+        }
+        // vanilla palette color edits: key = SNES address, value = BGR555
+        for ((addr, v) in paletteEdits) {
+            val o8 = pc(addr)
+            if (o8 + 1 in rom.indices) {
+                rom[o8] = (v and 0xFF).toByte(); rom[o8 + 1] = ((v shr 8) and 0xFF).toByte()
+            }
+        }
+        // ExGFX insertion (LM pointer table $0FF600, files 0x80-0xFF):
+        // data is LC_LZ2-compressed by caller, written to free space.
+        for ((file, comp) in exgfx) {
+            if (file !in 0x80..0xFF) continue
+            val at3 = findFree(rom, comp.size, used)
+            require(at3 >= 0) { "No free space for ExGFX %02X (expand ROM first)".format(file) }
+            comp.copyInto(rom, at3); used.add(at3 until at3 + comp.size)
+            val ptr3 = snes(at3); val o9 = pc(0x0FF600 + (file - 0x80) * 3)
+            if (o9 + 2 in rom.indices) {
+                rom[o9] = (ptr3 and 0xFF).toByte(); rom[o9 + 1] = ((ptr3 shr 8) and 0xFF).toByte()
+                rom[o9 + 2] = ((ptr3 shr 16) and 0xFF).toByte()
+            }
         }
         // checksum (LoROM header at $7FDC, +512 if copier header)
         val h = base + 0x7FDC
@@ -249,6 +402,55 @@ class SmwRom(val original: ByteArray) {
         }
         "EOF".forEach { out.add(it.code.toByte()) }
         return out.toByteArray()
+    }
+
+    /** BPS patch (source = original, target = patched), delta encoding. */
+    fun makeBps(patched: ByteArray): ByteArray {
+        val out = mutableListOf<Byte>()
+        fun varint(vIn: Long) {
+            var v = vIn
+            while (true) {
+                val x = (v and 0x7F).toInt(); v = v shr 7
+                if (v == 0L) { out.add((x or 0x80).toByte()); break }
+                out.add(x.toByte()); v--
+            }
+        }
+        fun crc(data: ByteArray): Int {
+            var c = -1
+            for (b in data) {
+                c = c xor (b.toInt() and 0xFF)
+                repeat(8) { c = if (c and 1 != 0) (c ushr 1) xor 0xEDB88320.toInt() else c ushr 1 }
+            }
+            return c xor -1
+        }
+        "BPS1".forEach { out.add(it.code.toByte()) }
+        varint(original.size.toLong()); varint(patched.size.toLong()); varint(0)
+        var i = 0
+        while (i < patched.size) {
+            if (i < original.size && original[i] == patched[i]) {
+                var j = i
+                while (j < patched.size && j < original.size && original[j] == patched[j]) j++
+                val len = j - i
+                varint(((len - 1).toLong() shl 2) or 0) // SourceRead
+                i = j
+            } else {
+                var j = i
+                while (j < patched.size && !(j < original.size && original[j] == patched[j] &&
+                        j + 1 < patched.size && j + 1 < original.size && original[j + 1] == patched[j + 1])) j++
+                val len = j - i
+                varint(((len - 1).toLong() shl 2) or 1) // TargetRead
+                for (k in i until j) out.add(patched[k])
+                i = j
+            }
+        }
+        for (c in intArrayOf(crc(original), crc(patched))) {
+            out.add((c and 0xFF).toByte()); out.add(((c shr 8) and 0xFF).toByte())
+            out.add(((c shr 16) and 0xFF).toByte()); out.add(((c shr 24) and 0xFF).toByte())
+        }
+        val body = out.toByteArray()
+        val pcrc = crc(body)
+        return body + byteArrayOf((pcrc and 0xFF).toByte(), ((pcrc shr 8) and 0xFF).toByte(),
+            ((pcrc shr 16) and 0xFF).toByte(), ((pcrc shr 24) and 0xFF).toByte())
     }
 }
 

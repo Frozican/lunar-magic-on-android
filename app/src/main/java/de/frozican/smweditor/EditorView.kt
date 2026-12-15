@@ -18,7 +18,7 @@ enum class Tool { PLACE, ERASE, SCROLL }
 data class PaletteItem(
     val label: String, val objId: Int = -1, val spriteId: Int = -1,
     val defW: Int = 1, val defH: Int = 1, val settings: Int = -1,
-    val color: Int,
+    val color: Int, val extra: Int = 0,
 )
 
 val PALETTE = listOf(
@@ -58,6 +58,10 @@ fun objColor(id: Int): Int = when (id) {
 }
 
 class EditorView(ctx: Context) : View(ctx) {
+    var graphics: Graphics? = null
+    var map16Edits: Map<Int, IntArray> = emptyMap()
+    var customPal: IntArray? = null
+    var editLayer2: Boolean = false
     var level: LevelData? = null
         set(v) { field = v; invalidate() }
     var tool: Tool = Tool.PLACE
@@ -111,9 +115,29 @@ class EditorView(ctx: Context) : View(ctx) {
             canvas.drawLine(x, 0f, x, height.toFloat(), paint)
             canvas.drawText("S$s", x + 4f, textPaint.textSize + 4f, textPaint)
         }
-        // objects
+        // layer 2 objects behind (dimmed), then layer 1
+        val gfx = graphics
+        if (gfx != null) {
+            val dst = RectF()
+            fun drawObjs(objs: List<Obj>, alpha: Int) {
+                paint.alpha = alpha
+                for (o in objs) {
+                    for ((dx, dy, tile) in gfx.objectTiles(o)) {
+                        val l = (o.x + dx) * tile - offX; val t = (o.y + dy) * tile - offY
+                        if (l + tile < 0 || l > width || t + tile < 0 || t > height) continue
+                        val bmp = gfx.map16Bitmap(tile, lv.header, map16Edits, customPal) ?: continue
+                        dst.set(l, t, l + tile, t + tile)
+                        canvas.drawBitmap(bmp, null, dst, paint)
+                    }
+                }
+                paint.alpha = 255
+            }
+            if (!lv.layer2IsBg) drawObjs(lv.layer2, if (editLayer2) 255 else 120)
+            drawObjs(lv.objects, if (editLayer2) 120 else 255)
+        }
+        // objects (box overlay only when no graphics, or for labels at high zoom)
         textPaint.color = Color.WHITE
-        for (o in lv.objects) {
+        for (o in if (gfx == null) lv.objects else emptyList()) {
             val l = o.x * tile - offX; val t = o.y * tile - offY
             val r = l + o.w * tile; val b = t + o.h * tile
             if (r < 0 || l > width || b < 0 || t > height) continue
@@ -184,15 +208,16 @@ class EditorView(ctx: Context) : View(ctx) {
     private fun eraseAt(px: Float, py: Float) {
         val lv = level ?: return
         val (tx, ty) = tileAt(px, py)
-        val before = lv.objects.size + lv.sprites.size
+        val before = (if (editLayer2) lv.layer2 else lv.objects).size + lv.sprites.size
         // check if anything would be removed before snapshot
-        val hitObj = lv.objects.any { tx in it.x until it.x + it.w && ty in it.y until it.y + it.h }
+        val target = if (editLayer2) lv.layer2 else lv.objects
+        val hitObj = target.any { tx in it.x until it.x + it.w && ty in it.y until it.y + it.h }
         val hitSpr = lv.sprites.any { it.x == tx && it.y == ty }
         if (!hitObj && !hitSpr) return
         beginEdit()
-        lv.objects.removeAll { tx in it.x until it.x + it.w && ty in it.y until it.y + it.h }
+        target.removeAll { tx in it.x until it.x + it.w && ty in it.y until it.y + it.h }
         lv.sprites.removeAll { it.x == tx && it.y == ty }
-        if (lv.objects.size + lv.sprites.size != before) { onChanged?.invoke(); invalidate() }
+        if ((if (editLayer2) lv.layer2 else lv.objects).size + lv.sprites.size != before) { onChanged?.invoke(); invalidate() }
     }
 
     private fun placeDrag() {
@@ -218,7 +243,8 @@ class EditorView(ctx: Context) : View(ctx) {
                 palette.objId == 0x15 -> palette.settings         // midway/goal fixed
                 else -> ((h - 1) shl 4) or (w - 1)
             }
-            lv.objects.add(Obj(x0, y0, palette.objId, settings))
+            (if (editLayer2) lv.layer2 else lv.objects)
+                .add(Obj(x0, y0, palette.objId, settings, palette.extra))
             if (palette.objId == 0x15 && palette.settings == 0x91) {
                 lv.sprites.add(Spr(x0, y0 + 0, 0x7B)) // goal tape sprite
             }
