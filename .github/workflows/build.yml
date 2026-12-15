@@ -8,7 +8,7 @@ on:
       tag:
         description: "Release tag"
         required: true
-        default: "v0.1"
+        default: "v0.2"
 
 permissions:
   contents: write
@@ -45,8 +45,8 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag || 'v0.1' }}
-          name: Android SMW Editor ${{ inputs.tag || 'v0.1' }}
+          tag_name: ${{ inputs.tag || 'v0.2' }}
+          name: Android SMW Editor ${{ inputs.tag || 'v0.2' }}
           body: |
             Android SMW level editor — Lunar-Magic-style, original clone.
             Load your own SMW ROM, edit levels, test play, export ROM/IPS.
