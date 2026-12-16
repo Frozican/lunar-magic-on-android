@@ -53,7 +53,8 @@
     <EmbeddedResource Include="..\src\data\SpriteMap16.bin" LogicalName="SpriteMap16.bin" />
     <EmbeddedResource Include="..\src\ui\Asar.xshd" LogicalName="Asar.xshd" />
     <EmbeddedResource Include="..\src\ui\Mml.xshd" LogicalName="Mml.xshd" />
-    <AvaloniaResource Include="..\assets\fonts\*.ttf" Link="assets/fonts/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\assets\fonts\JetBrainsMono-Regular.ttf" Link="assets/fonts/JetBrainsMono-Regular.ttf" />
+    <AvaloniaResource Include="..\assets\fonts\JetBrainsMono-Bold.ttf" Link="assets/fonts/JetBrainsMono-Bold.ttf" />
     <EmbeddedResource Include="..\src\data\blockdriver\*.asm" LogicalName="blockdriver/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\src\data\spritedriver\*.asm" LogicalName="spritedriver/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\src\data\musicdriver\*.asm" LogicalName="musicdriver/%(Filename)%(Extension)" />
@@ -63,5 +64,12 @@
     <EmbeddedResource Include="..\src\data\spritedriver\routines\*.asm" LogicalName="spritedriver/routines/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\assets\licenses\*.txt" LogicalName="licenses/%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\assets\pipe-icon-64.png" Link="assets/pipe-icon-64.png" />
+  </ItemGroup>
+  <!-- Explicit (not globbed): icon.png is decoded from icon.png.b64 by
+       Directory.Build.targets during the build, so it does not exist yet
+       when MSBuild evaluates globs in CI. A glob would miss it and aapt2
+       would fail processing the manifest (@drawable/icon). -->
+  <ItemGroup>
+    <AndroidResource Include="Resources\drawable\icon.png" />
   </ItemGroup>
 </Project>
