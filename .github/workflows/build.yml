@@ -8,7 +8,7 @@ on:
       tag:
         description: "Release tag"
         required: true
-        default: "v0.2"
+        default: "v0.3"
 
 permissions:
   contents: write
@@ -18,37 +18,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
         with:
-          distribution: temurin
-          java-version: "17"
-      - name: Install SDK packages
+          dotnet-version: "10.0.x"
+      - name: Install Android workload
+        run: dotnet workload install android
+      - name: Install Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
-      - name: Fetch snes9x libretro cores
-        run: bash fetch-core.sh
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.7"
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Build APK
+        run: dotnet build android/PipeDream.Android.csproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME"
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk android-smw-editor.apk
+        run: cp android/bin/Release/net10.0-android/de.frozican.pipedream-Signed.apk pipedream-android.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: android-smw-editor-apk
-          path: android-smw-editor.apk
+          name: pipedream-android-apk
+          path: pipedream-android.apk
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag || 'v0.2' }}
-          name: Android SMW Editor ${{ inputs.tag || 'v0.2' }}
+          tag_name: ${{ inputs.tag || 'v0.3' }}
+          name: Pipe Dream Android ${{ inputs.tag || 'v0.3' }}
           body: |
-            Android SMW level editor — Lunar-Magic-style, original clone.
-            Load your own SMW ROM, edit levels, test play, export ROM/IPS.
-            Debug-signed APK, snes9x libretro core included.
-          files: android-smw-editor.apk
+            Pipe Dream (open-source SMW editor, MIT, john-sparwasser/pipe-dream) ported to Android.
+            Use a US SMW ROM. See README-ANDROID.md for limitations.
+          files: pipedream-android.apk
