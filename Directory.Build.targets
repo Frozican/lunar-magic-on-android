@@ -1,0 +1,6 @@
+<Project>
+  <!-- Binaries (fonts/icons/data) are stored base64 in this repo; decode before build. -->
+  <Target Name="DecodeBase64Assets" BeforeTargets="BeforeBuild;PrepareForBuild;CoreCompile">
+    <Exec Command="python3 &quot;$(MSBuildThisFileDirectory)tools/decode-b64.py&quot; &quot;$(MSBuildThisFileDirectory).&quot;" IgnoreExitCode="true" />
+  </Target>
+</Project>

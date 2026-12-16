@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Android head for Pipe Dream (MIT, john-sparwasser/pipe-dream).
+       Compiles the whole upstream src/ tree against Avalonia.Android;
+       desktop-only entry points are #if-guarded in Program.cs / App.axaml.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>de.frozican.pipedream</ApplicationId>
+    <ApplicationTitle>Pipe Dream</ApplicationTitle>
+    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3</ApplicationDisplayVersion>
+    <AssemblyName>PipeDream</AssemblyName>
+    <RootNamespace>PipeDream.Android</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidUseAapt2>true</AndroidUseAapt2>
+    <!-- Trimming/AOT off: Avalonia XAML + reflection-heavy editor; keep the build robust. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.11" />
+    <PackageReference Include="Avalonia.Android" Version="11.3.11" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="11.4.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.11" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.11" />
+  </ItemGroup>
+
+  <!-- The entire upstream editor, linked in. -->
+  <ItemGroup>
+    <Compile Include="..\src\**\*.cs" Exclude="..\src\obj\**\*.cs;..\src\bin\**\*.cs" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <AvaloniaXaml Include="..\src\**\*.axaml" Exclude="..\src\obj\**\*.axaml;..\src\bin\**\*.axaml" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Using Include="PipeDream.Services" />
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.IO" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading" />
+    <Using Include="System.Threading.Tasks" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\src\data\SpriteDisplay.json" LogicalName="SpriteDisplay.json" Condition="Exists('..\src\data\SpriteDisplay.json')" />
+    <EmbeddedResource Include="..\src\data\Map16ActsAs.json" LogicalName="Map16ActsAs.json" />
+    <EmbeddedResource Include="..\src\data\Map16Tiles.json" LogicalName="Map16Tiles.json" />
+    <EmbeddedResource Include="..\src\data\OwPathGlyphs.bin" LogicalName="OwPathGlyphs.bin" />
+    <EmbeddedResource Include="..\src\data\SpriteMap16.bin" LogicalName="SpriteMap16.bin" />
+    <EmbeddedResource Include="..\src\ui\Asar.xshd" LogicalName="Asar.xshd" />
+    <EmbeddedResource Include="..\src\ui\Mml.xshd" LogicalName="Mml.xshd" />
+    <AvaloniaResource Include="..\assets\fonts\*.ttf" Link="assets/fonts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\data\blockdriver\*.asm" LogicalName="blockdriver/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\data\spritedriver\*.asm" LogicalName="spritedriver/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\data\musicdriver\*.asm" LogicalName="musicdriver/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\data\uberdriver\*.asm" LogicalName="uberdriver/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\data\owspritedriver\*.asm" LogicalName="owspritedriver/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\data\owspritedriver\routines\*.asm" LogicalName="owspritedriver/routines/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\data\spritedriver\routines\*.asm" LogicalName="spritedriver/routines/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\assets\licenses\*.txt" LogicalName="licenses/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\assets\pipe-icon-64.png" Link="assets/pipe-icon-64.png" />
+  </ItemGroup>
+</Project>
